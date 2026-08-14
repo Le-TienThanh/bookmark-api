@@ -14,8 +14,14 @@
 	"kv_namespaces": [
 		{
 			"binding": "BOOKMARKS",
-			"id": "dc9446e6fdb24ee7b1f315ee54941efe",
-			"remote": true
+			"id": "dc9446e6fdb24ee7b1f315ee54941efe"
+		}
+	],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "bookmark-db",
+			"database_id": "8b53c466-ee17-4103-913f-f7a923cf0080"
 		}
 	]
 	/**
