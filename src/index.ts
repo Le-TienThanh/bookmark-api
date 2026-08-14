@@ -17,22 +17,19 @@ interface Bookmark {
 	createdAt?: string;
 }
 
-const bookmarks: Map<string, Bookmark> = new Map();
-
 export default {
-	async fetch(request, env, ctx): Promise<Response> {
+	async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
 		const url = new URL(request.url);
 		const path = url.pathname;
 		const method = request.method;
 		// GET /bookmarks - list all
 		if (path === '/bookmarks' && method === 'GET') {
-			const search = url.searchParams.get('search');
-			return listBookmarks(search);
+			return listBookmarks(env);
 		}
 
 		// POST /bookmarks - create
 		if (path === '/bookmarks' && method === 'POST') {
-			return createBookmark(request);
+			return createBookmark(request, env);
 		}
 
 		// Match /bookmarks/:id pattern (used by both GET and DELETE below)
@@ -40,23 +37,26 @@ export default {
 
 		// GET /bookmarks/:id - get one
 		if (match && method === 'GET') {
-			return getBookmark(match[1]);
+			return getBookmark(match[1], env);
 		}
 
 		// PUT /bookmarks/:id - update one
-		if (match && method === 'PUT') {
-			return updateBookmark(match[1], request);
-		}
+		// ---------challenge 2
+		// if (match && method === 'PUT') {
+		// 	return updateBookmark(match[1], request);
+		// }
 
 		// DELETE /bookmarks/:id - delete one
 		if (match && method === 'DELETE') {
-			return deleteBookmark(match[1]);
+			return deleteBookmark(match[1], env);
 		}
 
 		// Fallback
 		if (path === '/') {
 			return Response.json({
 				name: 'Bookmark API',
+				version: '2.0.0',
+				storage: 'Workers KV',
 				endpoints: ['GET /bookmarks', 'POST /bookmarks', 'GET /bookmarks/:id', 'DELETE /bookmarks/:id'],
 			});
 		}
@@ -64,10 +64,15 @@ export default {
 	},
 } satisfies ExportedHandler<Env>;
 
-function listBookmarks(search: null | string): Response {
-	let all = Array.from(bookmarks.values());
-	if (search) {
-		all = all.filter((bookmark) => bookmark.title.includes(search));
+async function listBookmarks(env: Env): Promise<Response> {
+	const keys = await env.BOOKMARKS.list();
+	const all: Bookmark[] = [];
+	
+	for (const key of keys.keys) {
+		const value = await env.BOOKMARKS.get<Bookmark>(key.name, 'json');
+		if (value) {
+			all.push(value);
+		}
 	}
 	return Response.json({
 		bookmarks: all,
@@ -75,7 +80,7 @@ function listBookmarks(search: null | string): Response {
 	});
 }
 
-async function createBookmark(request: Request): Promise<Response> {
+async function createBookmark(request: Request, env: Env): Promise<Response> {
 	let body: {
 		url?: string;
 		title?: string;
@@ -109,57 +114,69 @@ async function createBookmark(request: Request): Promise<Response> {
 		title: body.title,
 		createdAt: new Date().toISOString(),
 	};
-	bookmarks.set(id, bookmark);
+	await env.BOOKMARKS.put(id, JSON.stringify(bookmark));
+
 	return Response.json(bookmark, { status: 201 });
 }
 
-async function updateBookmark(id: string, request: Request): Promise<Response> {
-	const bookmark = bookmarks.get(id);
-	if (!bookmark) {
-		return Response.json({ error: 'Bookmark not found' }, { status: 404 });
-	}
-	let body: {
-		url?: string;
-		title?: string;
-	};
-	try {
-		body = (await request.json()) as {
-			url?: string;
-			title?: string;
-		};
-	} catch (error) {
-		return Response.json({
-			error: 'Invalid JSON in request body',
-			status: 400,
-		});
-	}
-	if (!body.url && !body.title) {
-		return Response.json({ error: 'No fields provided to update' }, { status: 400 });
-	}
+// -------------challenge 2
+// async function updateBookmark(id: string, request: Request): Promise<Response> {
+// 	const bookmark = bookmarks.get(id);
+// 	if (!bookmark) {
+// 		return Response.json({ error: 'Bookmark not found' }, { status: 404 });
+// 	}
+// 	let body: {
+// 		url?: string;
+// 		title?: string;
+// 	};
+// 	try {
+// 		body = (await request.json()) as {
+// 			url?: string;
+// 			title?: string;
+// 		};
+// 	} catch (error) {
+// 		return Response.json({
+// 			error: 'Invalid JSON in request body',
+// 			status: 400,
+// 		});
+// 	}
+// 	if (!body.url && !body.title) {
+// 		return Response.json({ error: 'No fields provided to update' }, { status: 400 });
+// 	}
 
-	if (body.url) {
-		bookmark.url = body.url;
-	}
-	if (body.title) {
-		bookmark.title = body.title;
-	}
-	bookmarks.set(id, bookmark);
-	return Response.json(bookmark, { status: 200 });
-	
-}
+// 	if (body.url) {
+// 		bookmark.url = body.url;
+// 	}
+// 	if (body.title) {
+// 		bookmark.title = body.title;
+// 	}
+// 	bookmarks.set(id, bookmark);
+// 	return Response.json(bookmark, { status: 200 });
 
-function getBookmark(id: string): Response {
-	const bookmark = bookmarks.get(id);
+// }
+
+async function getBookmark(id: string, env: Env): Promise<Response> {
+	const bookmark = await env.BOOKMARKS.get<Bookmark>(id, 'json');
 	if (!bookmark) {
 		return Response.json({ error: 'Bookmark not found' }, { status: 404 });
 	}
 	return Response.json(bookmark);
 }
 
-function deleteBookmark(id: string): Response {
-	if (!bookmarks.has(id)) {
-		return Response.json({ error: 'Bookmark not found' }, { status: 404 });
+async function deleteBookmark(id: string, env: Env): Promise<Response> {
+	const existing = await env.BOOKMARKS.get(id);
+	if (!existing) {
+		return Response.json(
+			{
+				error: 'Bookmark not found',
+			},
+			{
+				status: 404,
+			},
+		);
 	}
-	bookmarks.delete(id);
-	return Response.json({ message: 'Bookmark deleted successfully' });
+	await env.BOOKMARKS.delete(id);
+	return Response.json({
+		message: 'Bookmark deleted successfully',
+	})
 }
