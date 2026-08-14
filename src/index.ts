@@ -26,7 +26,8 @@ export default {
 		const method = request.method;
 		// GET /bookmarks - list all
 		if (path === '/bookmarks' && method === 'GET') {
-			return listBookmarks();
+			const search = url.searchParams.get('search');
+			return listBookmarks(search);
 		}
 
 		// POST /bookmarks - create
@@ -40,6 +41,11 @@ export default {
 		// GET /bookmarks/:id - get one
 		if (match && method === 'GET') {
 			return getBookmark(match[1]);
+		}
+
+		// PUT /bookmarks/:id - update one
+		if (match && method === 'PUT') {
+			return updateBookmark(match[1], request);
 		}
 
 		// DELETE /bookmarks/:id - delete one
@@ -58,8 +64,11 @@ export default {
 	},
 } satisfies ExportedHandler<Env>;
 
-function listBookmarks(): Response {
-	const all = Array.from(bookmarks.values());
+function listBookmarks(search: null | string): Response {
+	let all = Array.from(bookmarks.values());
+	if (search) {
+		all = all.filter((bookmark) => bookmark.title.includes(search));
+	}
 	return Response.json({
 		bookmarks: all,
 		count: all.length,
@@ -102,6 +111,41 @@ async function createBookmark(request: Request): Promise<Response> {
 	};
 	bookmarks.set(id, bookmark);
 	return Response.json(bookmark, { status: 201 });
+}
+
+async function updateBookmark(id: string, request: Request): Promise<Response> {
+	const bookmark = bookmarks.get(id);
+	if (!bookmark) {
+		return Response.json({ error: 'Bookmark not found' }, { status: 404 });
+	}
+	let body: {
+		url?: string;
+		title?: string;
+	};
+	try {
+		body = (await request.json()) as {
+			url?: string;
+			title?: string;
+		};
+	} catch (error) {
+		return Response.json({
+			error: 'Invalid JSON in request body',
+			status: 400,
+		});
+	}
+	if (!body.url && !body.title) {
+		return Response.json({ error: 'No fields provided to update' }, { status: 400 });
+	}
+
+	if (body.url) {
+		bookmark.url = body.url;
+	}
+	if (body.title) {
+		bookmark.title = body.title;
+	}
+	bookmarks.set(id, bookmark);
+	return Response.json(bookmark, { status: 200 });
+	
 }
 
 function getBookmark(id: string): Response {
