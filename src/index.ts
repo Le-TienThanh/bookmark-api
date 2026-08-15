@@ -15,6 +15,7 @@ interface Bookmark {
 	url: string;
 	title: string;
 	tags: string;
+	summary: string;
 	createdAt: string;
 }
 
@@ -32,17 +33,18 @@ export default {
 		}
 		const match = path.match(/^\/bookmarks\/([^/]+)$/);
 		if (match && method === 'GET') {
-			return getBookmark(match[0], env);
+			return getBookmark(match[1], env);
 		}
 		if (match && method === 'DELETE') {
-			return deleteBookmark(match[0], env);
+			return deleteBookmark(match[1], env);
 		}
 		// Fallback
 		if (path === '/') {
 			return Response.json({
 				name: 'Bookmark API',
-				version: '3.0.0',
+				version: '4.0.0',
 				storage: 'D1 + KV cache',
+				ai: 'Workers AI (auto-summary)',
 				endpoints: ['GET /bookmarks', 'GET /bookmarks?tag=docs', 'POST /bookmarks', 'GET /bookmarks/:id', 'DELETE /bookmarks/:id'],
 			});
 		}
@@ -50,8 +52,31 @@ export default {
 	},
 } satisfies ExportedHandler<Env>;
 
+async function generateSummary(title: string, url: string, env: Env): Promise<string> {
+	try {
+		const response = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+			messages: [
+				{
+					role: 'system',
+					content: `You are a helpful assistant that writes concise bookmark descriptions. 
+		  				Respond with exactly one sentence, no more than 20 words.`,
+				},
+				{
+					role: 'user',
+					content: `Write a one-sentence description for this bookmark:\nTitle: ${title}\nURL: ${url}`,
+				},
+			],
+		});
+		if (typeof response.response === 'string') {
+			return response.response.trim() || '';
+		}
+	} catch (error) {
+		console.error('AI summary failed: ', error);
+	}
+	return '';
+}
+
 async function listBookmarks(env: Env, url: URL): Promise<Response> {
-	
 	const tag = url.searchParams.get('tag');
 	let results: Bookmark[] = [];
 	if (tag) {
@@ -104,12 +129,16 @@ async function createBookmark(request: Request, env: Env): Promise<Response> {
 	const id = crypto.randomUUID().slice(0, 8);
 	const tags = body.tags || '';
 
+	//generate AI summary
+	const summary = await generateSummary(body.title, body.url, env);
+
+
 	const result = await env.DB.prepare(
-		`INSERT INTO bookmarks (id, url, title, tags)
-     VALUES (?, ?, ?, ?)
+		`INSERT INTO bookmarks (id, url, title, tags, summary)
+     VALUES (?, ?, ?, ?, ?)
      RETURNING *`,
 	)
-		.bind(id, body.url, body.title, tags)
+		.bind(id, body.url, body.title, tags, summary)
 		.first<Bookmark>();
 	if (!result) {
 		return Response.json(
@@ -163,6 +192,8 @@ async function createBookmark(request: Request, env: Env): Promise<Response> {
 // 	return Response.json(bookmark, { status: 200 });
 
 // }
+
+
 // CHANGED: check KV cache first, fall back to D1
 async function getBookmark(id: string, env: Env): Promise<Response> {
 	// Try KV cache first
