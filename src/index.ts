@@ -54,19 +54,29 @@ export default {
 
 async function generateSummary(title: string, url: string, env: Env): Promise<string> {
 	try {
-		const response = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
-			messages: [
-				{
-					role: 'system',
-					content: `You are a helpful assistant that writes concise bookmark descriptions. 
+		const response = await env.AI.run(
+			'@cf/meta/llama-3.1-8b-instruct-fast',
+			{
+				messages: [
+					{
+						role: 'system',
+						content: `You are a helpful assistant that writes concise bookmark descriptions. 
 		  				Respond with exactly one sentence, no more than 20 words.`,
+					},
+					{
+						role: 'user',
+						content: `Write a one-sentence description for this bookmark:\nTitle: ${title}\nURL: ${url}`,
+					},
+				],
+			},
+			{
+				gateway: {
+					id: 'bookmark-gateway',
+					skipCache: false,
+					cacheTtl: 86400, // Caches summaries for 24 hours
 				},
-				{
-					role: 'user',
-					content: `Write a one-sentence description for this bookmark:\nTitle: ${title}\nURL: ${url}`,
-				},
-			],
-		});
+			},
+		);
 		if (typeof response.response === 'string') {
 			return response.response.trim() || '';
 		}
@@ -132,7 +142,6 @@ async function createBookmark(request: Request, env: Env): Promise<Response> {
 	//generate AI summary
 	const summary = await generateSummary(body.title, body.url, env);
 
-
 	const result = await env.DB.prepare(
 		`INSERT INTO bookmarks (id, url, title, tags, summary)
      VALUES (?, ?, ?, ?, ?)
@@ -192,7 +201,6 @@ async function createBookmark(request: Request, env: Env): Promise<Response> {
 // 	return Response.json(bookmark, { status: 200 });
 
 // }
-
 
 // CHANGED: check KV cache first, fall back to D1
 async function getBookmark(id: string, env: Env): Promise<Response> {
